@@ -64,7 +64,7 @@ body{background:#0a0a0a !important;}
   <header class="app-header">
     <div class="header-brand">
       <span class="logo-emoji">🦪</span>
-      <h1>Moule &amp; Smile<span>Dashboard &amp; Prévisions</span><span class="build-tag">v.17/10/2026 17:40</span></h1>
+      <h1>Moule &amp; Smile<span>Dashboard &amp; Prévisions</span><span class="build-tag">v.05/12/2026 10:55</span></h1>
     </div>
     <div class="header-right">
       <span class="user-tag" id="userEmail"></span>
@@ -88,6 +88,9 @@ body{background:#0a0a0a !important;}
     </button>
     <button class="nav-btn" id="nav-previsions" onclick="showTab('previsions')">
       📅 Prévisions
+    </button>
+    <button class="nav-btn" id="nav-saisiemois" onclick="showTab('saisiemois')">
+      📅 Saisie mois
     </button>
     <button class="nav-btn" id="nav-semaine" onclick="showTab('semaine')">
       🗓️ Mes prévisions
@@ -513,6 +516,14 @@ body{background:#0a0a0a !important;}
         </button>
       </div>
       <div id="semaineDetail"></div>
+    </div>
+
+    <!-- ====== TAB SAISIE MOIS ====== -->
+    <div class="tab-content" id="tab-saisiemois">
+      <div class="card">
+        <div class="card-title">📅 Saisie des prévisions du mois</div>
+        <div id="smContenu"><p class="empty-state">Chargement…</p></div>
+      </div>
     </div>
 
     <!-- ====== TAB IMPORT CSV ====== -->

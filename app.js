@@ -415,6 +415,7 @@ function showTab(tab) {
   if (tab === 'reglages') chargerReglages();
   if (tab === 'import') initImport();
   if (tab === 'previsions') initPrevisions();
+  if (tab === 'saisiemois') initSaisieMois();
   if (tab === 'semaine') initSemaine();
 }
 
@@ -2321,4 +2322,121 @@ async function genererEtEnregistrerJour(ds, meteoDefaut, eventDefaut) {
   document.getElementById("prevEvent").value = evt;
   await genererPrevisions();
   return enregistrerPrevision(true);
+}
+
+// ============================================================
+// 📅 SAISIE MENSUELLE — grille CA/jour + suggestions (ajout déc. 2026)
+// Un mois, un CA par jour (pré-rempli par une suggestion = moyenne des mêmes
+// jours réalisés, sinon base type), couverts = CA / ticket moyen, puis
+// enregistrement des prévisions (courbe + staff) que le planning lit direct.
+// Indépendant de l'ancien écran Prévisions (ne dépend pas de genererPrevisions).
+// ============================================================
+let SM = { mois:null, ca:{}, refs:{} };   // ca[ds]=€ saisi ; refs[ds]=[dateStr] jours de référence choisis
+let SM_PREV = {};                          // prévisions déjà enregistrées du mois
+const SM_JOURS = ['dim','lun','mar','mer','jeu','ven','sam'];
+const SM_BASE = 200;
+const SM_COEFFJOUR = {0:1.10,1:0.38,2:0.42,3:0.48,4:0.65,5:0.85,6:1.00};
+const SM_COEFFSAISON = {haute:1.50,moyenne:0.75,basse:0.55};
+// Courbe type (part des arrivées par 30 min) — base de démarrage tant qu'il n'y a pas de réel
+const SM_PCT = [
+  ['11h30','Ouverture midi',0.030],['12h00','Montée midi',0.070],['12h30','🍽️ Peak midi',0.110],['13h00','🍽️ Peak midi',0.100],
+  ['13h30','Descente midi',0.060],['14h00','Fin midi',0.030],['14h30','Après-midi',0.020],['15h00','Après-midi',0.022],
+  ['15h30','Après-midi',0.025],['16h00','Après-midi',0.025],['16h30','Après-midi',0.022],['17h00','Après-midi',0.020],
+  ['17h30','Reprise soir',0.028],['18h00','Montée soir',0.034],['18h30','Montée soir',0.050],['19h00','Montée soir',0.067],
+  ['19h30','Montée soir',0.084],['20h00','Pré-peak soir',0.084],['20h30','🔥 Peak soir',0.101],['21h00','🔥 Peak soir',0.101],
+  ['21h30','🔥 Peak soir',0.073],['22h00','Fin de service',0.039],['22h30','Fin de service',0.017],['23h00','Fermeture',0.006]
+];
+function smJour(ds){ return new Date(ds+'T12:00:00').getDay(); }
+function smCalcStaff(n){
+  const marmites=n>=60?2:n>=25?1:0, friteuses=n>=60?2:n>=25?1:0, remplissage=n>=40?1:0,
+        salle=n>=60?3:n>=30?2:1, bar=n>=50?2:n>=20?1:0;
+  const st={marmites,friteuses,remplissage,salle,bar,total:marmites+friteuses+remplissage+salle+bar};
+  const min=(typeof effectifMinGlobal!=='undefined'?effectifMinGlobal:0)||0;
+  if(min>0 && st.total<min){ ['marmites','friteuses','salle'].forEach(k=>{ if(st.total<min && st[k]<1){st[k]=1;st.total++;} }); let a=0; while(st.total<min){const k=a++%2?'bar':'salle';st[k]++;st.total++;} }
+  return st;
+}
+function smReferences(ds){ const jw=smJour(ds); return (Reel.journees||[]).filter(j=>j&&j.ca>0&&j.dateStr<ds&&smJour(j.dateStr)===jw).sort((a,b)=>b.dateStr.localeCompare(a.dateStr)); }
+function smSuggestion(ds){
+  const jw=smJour(ds), refsAll=smReferences(ds);
+  const used=(SM.refs[ds]&&SM.refs[ds].length)?refsAll.filter(j=>SM.refs[ds].includes(j.dateStr)):refsAll.slice(0,4);
+  if(used.length){ const ca=used.reduce((s,j)=>s+j.ca,0)/used.length; return {ca:Math.round(ca),src:'moy. '+used.length+' '+SM_JOURS[jw]+'.',base:false}; }
+  const pm=panierMoyenGlobal||20, saison=saisonPour(new Date(ds+'T12:00:00'));
+  return {ca:Math.round(SM_BASE*(SM_COEFFJOUR[jw]||0.6)*(SM_COEFFSAISON[saison]||0.75)*pm),src:'base type',base:true};
+}
+function smCA(ds){ return (SM.ca[ds]!=null && SM.ca[ds]!=='') ? (+SM.ca[ds]||0) : smSuggestion(ds).ca; }
+function smConstruire(ds,ca){
+  const pm=panierMoyenGlobal||20, couverts=Math.max(0,Math.round(ca/pm)), jw=smJour(ds), saison=saisonPour(new Date(ds+'T12:00:00'));
+  const somme=SM_PCT.reduce((s,c)=>s+c[2],0);
+  const arr=SM_PCT.map(c=>Math.round(couverts*(c[2]/somme)));
+  const enSalle=arr.map((_,i)=>{let c=0;for(let j=Math.max(0,i-2);j<=i;j++)c+=arr[j];return c;});
+  const creneaux=SM_PCT.map((c,i)=>({heure:c[0],label:c[1],snack:false,arrivees:arr[i],enSalle:enSalle[i],ca:Math.round(arr[i]*pm*100)/100,staff:smCalcStaff(enSalle[i])}));
+  return {dateStr:ds,jourSemaine:jw,saison,clientsMoy:couverts,clientsMin:Math.round(couverts*0.85),clientsMax:Math.round(couverts*1.15),
+    caMoy:Math.round(ca*100)/100,caMin:Math.round(ca*0.85*100)/100,caMax:Math.round(ca*1.15*100)/100,pm,
+    sourceLabel:'📅 Saisie mensuelle',manuel:true,fiabilite:0,staffMax:Math.max.apply(null,[0].concat(creneaux.map(c=>c.staff.total))),
+    totalArrivees:arr.reduce((s,n)=>s+n,0),creneaux,enregistreLe:Date.now()};
+}
+function initSaisieMois(){
+  if(!SM.mois) SM.mois=dateStrLocale(new Date()).slice(0,7);
+  const el=document.getElementById('smContenu'); if(el) el.innerHTML='<p class="empty-state">Chargement…</p>';
+  const p=(Reel.user&&Reel.synchroniser)?Reel.synchroniser(false):Reel.chargerJournees();
+  Promise.resolve(p).catch(function(){}).then(smLoadPrev).then(smRender);
+}
+async function smLoadPrev(){
+  SM_PREV={}; const jours=joursDuMois(SM.mois);
+  try{ const snap=await db.collection(PREVISIONS).where('dateStr','>=',jours[0]).where('dateStr','<=',jours[jours.length-1]).get(); snap.forEach(d=>SM_PREV[d.id]=d.data()); }catch(e){}
+}
+function smMois(delta){ const parts=SM.mois.split('-').map(Number); const d=new Date(parts[0],parts[1]-1+delta,1); SM.mois=dateStrLocale(d).slice(0,7); SM.ca={}; SM.refs={}; initSaisieMois(); }
+function smSetCA(ds,val){ SM.ca[ds]=val; const el=document.getElementById('sm-cv-'+ds); const pm=panierMoyenGlobal||20; const ca=+val||0; if(el) el.textContent=(ca>0?Math.round(ca/pm)+' cv':'—'); smMajTotaux(); }
+function smToggleRef(ds,refds){
+  const def=smReferences(ds).slice(0,4).map(j=>j.dateStr);
+  let cur=(SM.refs[ds]&&SM.refs[ds].length)?SM.refs[ds].slice():def;
+  cur=cur.includes(refds)?cur.filter(x=>x!==refds):cur.concat(refds);
+  SM.refs[ds]=cur; smRender();
+}
+function smMajTotaux(){
+  const jours=joursDuMois(SM.mois).filter(ds=>ouvertLe(new Date(ds+'T12:00:00')));
+  const pm=panierMoyenGlobal||20; let tca=0,tcv=0;
+  jours.forEach(ds=>{const ca=smCA(ds); if(ca>0){tca+=ca;tcv+=Math.round(ca/pm);}});
+  const f=document.getElementById('smTotaux'); if(f) f.innerHTML='Total mois : <strong style="color:var(--gold)">'+formatEuro(tca)+'</strong> · '+tcv+' couverts';
+}
+function smRender(){
+  const parts=SM.mois.split('-').map(Number), a=parts[0], m=parts[1];
+  const nom=(typeof NOMS_MOIS!=='undefined'?NOMS_MOIS[m-1]:String(m)); const pm=panierMoyenGlobal||20;
+  let rows='';
+  joursDuMois(SM.mois).forEach(ds=>{
+    const d=new Date(ds+'T12:00:00'); if(!ouvertLe(d)) return;
+    const sug=smSuggestion(ds), ca=smCA(ds), refs=smReferences(ds);
+    const refCell = refs.length
+      ? '<details><summary style="cursor:pointer;color:var(--gold);font-size:0.72rem">'+((SM.refs[ds]&&SM.refs[ds].length)||Math.min(4,refs.length))+'/'+refs.length+'</summary><div style="text-align:left;font-size:0.72rem;padding:4px 0">'+refs.map(j=>{const on=(SM.refs[ds]&&SM.refs[ds].length)?SM.refs[ds].includes(j.dateStr):refs.slice(0,4).some(x=>x.dateStr===j.dateStr);return '<label style="display:block;white-space:nowrap"><input type="checkbox" '+(on?'checked':'')+' onchange="smToggleRef(\''+ds+'\',\''+j.dateStr+'\')"> '+libelleJour(j.dateStr)+' — '+Math.round(j.ca)+' €</label>';}).join('')+'</div></details>'
+      : '<span style="color:var(--text-muted);font-size:0.7rem">base type</span>';
+    rows+='<tr>'
+      +'<td style="white-space:nowrap;font-weight:600">'+libelleJour(ds)+(SM_PREV[ds]?' 💾':'')+'</td>'
+      +'<td style="text-align:right;color:var(--text-muted);font-size:0.8rem">'+sug.ca+' €<div style="font-size:0.64rem">'+sug.src+'</div></td>'
+      +'<td><input type="number" inputmode="numeric" value="'+ca+'" onchange="smSetCA(\''+ds+'\',this.value)" style="width:88px;padding:7px;background:var(--ocean-mid);border:1px solid var(--ocean-border);border-radius:7px;color:var(--text-primary);text-align:right"></td>'
+      +'<td id="sm-cv-'+ds+'" style="text-align:center">'+(ca>0?Math.round(ca/pm)+' cv':'—')+'</td>'
+      +'<td style="text-align:center">'+refCell+'</td></tr>';
+  });
+  document.getElementById('smContenu').innerHTML=
+    '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">'
+    +'<button onclick="smMois(-1)" style="width:40px;height:40px;border:1px solid var(--ocean-border);background:var(--ocean-mid);color:var(--text-primary);border-radius:8px;font-size:1.1rem;cursor:pointer">‹</button>'
+    +'<div style="flex:1;text-align:center;font-weight:700;padding:10px;background:var(--ocean-mid);border:1px solid var(--ocean-border);border-radius:8px">'+(nom.charAt(0).toUpperCase()+nom.slice(1))+' '+a+'</div>'
+    +'<button onclick="smMois(1)" style="width:40px;height:40px;border:1px solid var(--ocean-border);background:var(--ocean-mid);color:var(--text-primary);border-radius:8px;font-size:1.1rem;cursor:pointer">›</button></div>'
+    +'<p style="font-size:0.74rem;color:var(--text-muted);margin-bottom:8px">Ticket moyen : <strong>'+formatEuro(pm)+'</strong> (se corrige avec le réel). Suggestion = moyenne des 4 derniers mêmes jours réalisés, sinon base type. Ajuste la colonne « Mon CA », coche les jours de référence si tu veux.</p>'
+    +'<div class="table-wrap"><table style="min-width:520px"><thead><tr><th>Jour</th><th style="text-align:right">Suggestion</th><th>Mon CA (€)</th><th style="text-align:center">Couverts</th><th style="text-align:center">Réf.</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+    +'<div id="smTotaux" style="margin-top:10px;font-size:0.85rem"></div>'
+    +'<button class="btn btn-primary" onclick="smEnregistrer()" style="margin-top:12px">💾 Enregistrer les prévisions du mois</button>';
+  smMajTotaux();
+}
+async function smEnregistrer(){
+  const jours=joursDuMois(SM.mois).filter(ds=>ouvertLe(new Date(ds+'T12:00:00')));
+  const aEnreg=jours.map(ds=>({ds:ds,ca:smCA(ds)})).filter(x=>x.ca>0);
+  if(!aEnreg.length){ showToast('Aucun CA à enregistrer','error'); return; }
+  if(!confirm('Enregistrer '+aEnreg.length+' prévision(s) pour ce mois ?\nLes jours déjà prévus seront remplacés.')) return;
+  try{
+    const batch=db.batch();
+    aEnreg.forEach(x=>batch.set(db.collection(PREVISIONS).doc(x.ds), smConstruire(x.ds,x.ca)));
+    await batch.commit();
+    showToast('✅ '+aEnreg.length+' prévision(s) enregistrée(s)');
+    initSaisieMois();
+  }catch(e){ showToast('❌ Enregistrement impossible'+(e.code==='permission-denied'?' (règles Firestore)':''),'error'); }
 }
