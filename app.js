@@ -2353,9 +2353,10 @@ async function smLoadOuverture(){
   try{
     if(!SM_PLAN) SM_PLAN=firebase.apps.find(a=>a.name==='planning')||firebase.initializeApp(SM_PLAN_CFG,'planning');
     const au=SM_PLAN.auth(); if(!au.currentUser) await au.signInAnonymously();
-    const doc=await SM_PLAN.firestore().collection('marmite-planning').doc('state').get();
-    const St=doc.exists?doc.data():null;
-    const per=St&&St.par&&St.par.agent&&St.par.agent.periodes;
+    const fs=SM_PLAN.firestore();
+    const lire=async id=>{ const d=await fs.collection('marmite-planning').doc(id).get(); return d.exists?d.data():null; };
+    let St=await lire('state'); let per=St&&St.par&&St.par.agent&&St.par.agent.periodes;   // vrai planning
+    if(!per){ const T=await lire('state-test'); if(T&&T.par&&T.par.agent&&T.par.agent.periodes){ St=T; per=T.par.agent.periodes; } } // sinon planningtest
     if(per){ SM_PERIODES=per; SM_AGOUVERT=(St&&St.agOuvert)||{}; }
   }catch(e){ console.warn('Jours d\'ouverture du planning non lus — repli sur la liste par défaut.',e); }
 }
@@ -2441,6 +2442,7 @@ function smRender(){
     +'<div style="flex:1;text-align:center;font-weight:700;padding:10px;background:var(--ocean-mid);border:1px solid var(--ocean-border);border-radius:8px">'+(nom.charAt(0).toUpperCase()+nom.slice(1))+' '+a+'</div>'
     +'<button onclick="smMois(1)" style="width:40px;height:40px;border:1px solid var(--ocean-border);background:var(--ocean-mid);color:var(--text-primary);border-radius:8px;font-size:1.1rem;cursor:pointer">›</button></div>'
     +'<p style="font-size:0.74rem;color:var(--text-muted);margin-bottom:8px">Ticket moyen : <strong>'+formatEuro(pm)+'</strong> (se corrige avec le réel). Suggestion = moyenne des 4 derniers mêmes jours réalisés, sinon base type. Ajuste la colonne « Mon CA », coche les jours de référence si tu veux.</p>'
+    +'<button onclick="window.open(\'https://cevapizza11.github.io/planningtest/#agent\',\'_blank\')" class="btn btn-secondary" style="width:auto;margin:0 0 10px;font-size:0.8rem">⚙️ Régler les jours d\'ouverture (planning) ↗</button>'
     +'<div class="table-wrap"><table style="min-width:520px"><thead><tr><th>Jour</th><th style="text-align:right">Suggestion</th><th>Mon CA (€)</th><th style="text-align:center">Couverts</th><th style="text-align:center">Réf.</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
     +'<div id="smTotaux" style="margin-top:10px;font-size:0.85rem"></div>'
     +'<button class="btn btn-primary" onclick="smEnregistrer()" style="margin-top:12px">💾 Enregistrer les prévisions du mois</button>';
