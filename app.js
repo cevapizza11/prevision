@@ -2346,6 +2346,25 @@ const SM_PCT = [
   ['19h30','Montée soir',0.084],['20h00','Pré-peak soir',0.084],['20h30','🔥 Peak soir',0.101],['21h00','🔥 Peak soir',0.101],
   ['21h30','🔥 Peak soir',0.073],['22h00','Fin de service',0.039],['22h30','Fin de service',0.017],['23h00','Fermeture',0.006]
 ];
+// Jours d'ouverture : lus depuis les « Périodes » du planning (source unique), repli sur ouvertLe()
+const SM_PLAN_CFG={apiKey:"AIzaSyBZ03rRzX8DL5Xgqn7U1p8PfiL83Zqtmvc",authDomain:"pointagemarmitebleue.firebaseapp.com",projectId:"pointagemarmitebleue",storageBucket:"pointagemarmitebleue.firebasestorage.app",messagingSenderId:"483578019330",appId:"1:483578019330:web:f15b69bfd7d652b773711b"};
+let SM_PLAN=null, SM_PERIODES=null, SM_AGOUVERT={};
+async function smLoadOuverture(){
+  try{
+    if(!SM_PLAN) SM_PLAN=firebase.apps.find(a=>a.name==='planning')||firebase.initializeApp(SM_PLAN_CFG,'planning');
+    const au=SM_PLAN.auth(); if(!au.currentUser) await au.signInAnonymously();
+    const doc=await SM_PLAN.firestore().collection('marmite-planning').doc('state').get();
+    const St=doc.exists?doc.data():null;
+    const per=St&&St.par&&St.par.agent&&St.par.agent.periodes;
+    if(per){ SM_PERIODES=per; SM_AGOUVERT=(St&&St.agOuvert)||{}; }
+  }catch(e){ console.warn('Jours d\'ouverture du planning non lus — repli sur la liste par défaut.',e); }
+}
+function smOuvertLe(d){
+  const ds=dateStrLocale(d);
+  if(SM_AGOUVERT && SM_AGOUVERT[ds]!==undefined) return !!SM_AGOUVERT[ds];   // dérogation d'un jour précis
+  if(SM_PERIODES){ const p=SM_PERIODES[d.getMonth()+1]; if(!p) return false; const jn=d.getDay()===0?7:d.getDay(); return p.jeu!=='ferme' && (p.jours||[]).includes(jn); }
+  return ouvertLe(d); // repli : liste écrite en dur
+}
 function smJour(ds){ return new Date(ds+'T12:00:00').getDay(); }
 function smCalcStaff(n){
   const marmites=n>=60?2:n>=25?1:0, friteuses=n>=60?2:n>=25?1:0, remplissage=n>=40?1:0,
@@ -2379,7 +2398,7 @@ function initSaisieMois(){
   if(!SM.mois) SM.mois=dateStrLocale(new Date()).slice(0,7);
   const el=document.getElementById('smContenu'); if(el) el.innerHTML='<p class="empty-state">Chargement…</p>';
   const p=(Reel.user&&Reel.synchroniser)?Reel.synchroniser(false):Reel.chargerJournees();
-  Promise.resolve(p).catch(function(){}).then(smLoadPrev).then(smRender);
+  Promise.resolve(p).catch(function(){}).then(smLoadPrev).then(smLoadOuverture).then(smRender);
 }
 async function smLoadPrev(){
   SM_PREV={}; const jours=joursDuMois(SM.mois);
@@ -2394,7 +2413,7 @@ function smToggleRef(ds,refds){
   SM.refs[ds]=cur; smRender();
 }
 function smMajTotaux(){
-  const jours=joursDuMois(SM.mois).filter(ds=>ouvertLe(new Date(ds+'T12:00:00')));
+  const jours=joursDuMois(SM.mois).filter(ds=>smOuvertLe(new Date(ds+"T12:00:00")));
   const pm=panierMoyenGlobal||20; let tca=0,tcv=0;
   jours.forEach(ds=>{const ca=smCA(ds); if(ca>0){tca+=ca;tcv+=Math.round(ca/pm);}});
   const f=document.getElementById('smTotaux'); if(f) f.innerHTML='Total mois : <strong style="color:var(--gold)">'+formatEuro(tca)+'</strong> · '+tcv+' couverts';
@@ -2404,7 +2423,7 @@ function smRender(){
   const nom=(typeof NOMS_MOIS!=='undefined'?NOMS_MOIS[m-1]:String(m)); const pm=panierMoyenGlobal||20;
   let rows='';
   joursDuMois(SM.mois).forEach(ds=>{
-    const d=new Date(ds+'T12:00:00'); if(!ouvertLe(d)) return;
+    const d=new Date(ds+'T12:00:00'); if(!smOuvertLe(d)) return;
     const sug=smSuggestion(ds), ca=smCA(ds), refs=smReferences(ds);
     const refCell = refs.length
       ? '<details><summary style="cursor:pointer;color:var(--gold);font-size:0.72rem">'+((SM.refs[ds]&&SM.refs[ds].length)||Math.min(4,refs.length))+'/'+refs.length+'</summary><div style="text-align:left;font-size:0.72rem;padding:4px 0">'+refs.map(j=>{const on=(SM.refs[ds]&&SM.refs[ds].length)?SM.refs[ds].includes(j.dateStr):refs.slice(0,4).some(x=>x.dateStr===j.dateStr);return '<label style="display:block;white-space:nowrap"><input type="checkbox" '+(on?'checked':'')+' onchange="smToggleRef(\''+ds+'\',\''+j.dateStr+'\')"> '+libelleJour(j.dateStr)+' — '+Math.round(j.ca)+' €</label>';}).join('')+'</div></details>'
@@ -2428,7 +2447,7 @@ function smRender(){
   smMajTotaux();
 }
 async function smEnregistrer(){
-  const jours=joursDuMois(SM.mois).filter(ds=>ouvertLe(new Date(ds+'T12:00:00')));
+  const jours=joursDuMois(SM.mois).filter(ds=>smOuvertLe(new Date(ds+"T12:00:00")));
   const aEnreg=jours.map(ds=>({ds:ds,ca:smCA(ds)})).filter(x=>x.ca>0);
   if(!aEnreg.length){ showToast('Aucun CA à enregistrer','error'); return; }
   if(!confirm('Enregistrer '+aEnreg.length+' prévision(s) pour ce mois ?\nLes jours déjà prévus seront remplacés.')) return;
