@@ -2375,11 +2375,18 @@ function smCalcStaff(n){
   if(min>0 && st.total<min){ ['marmites','friteuses','salle'].forEach(k=>{ if(st.total<min && st[k]<1){st[k]=1;st.total++;} }); let a=0; while(st.total<min){const k=a++%2?'bar':'salle';st[k]++;st.total++;} }
   return st;
 }
-function smReferences(ds){ const jw=smJour(ds); return (Reel.journees||[]).filter(j=>j&&j.ca>0&&j.dateStr<ds&&smJour(j.dateStr)===jw).sort((a,b)=>b.dateStr.localeCompare(a.dateStr)); }
+const SM_MAXREF=5;
+// Tous les jours réalisés avant ds (tous jours de semaine confondus), du plus récent au plus ancien
+function smRealisesAvant(ds){ return (Reel.journees||[]).filter(j=>j&&j.ca>0&&j.dateStr<ds).sort((a,b)=>b.dateStr.localeCompare(a.dateStr)); }
+// Choix par défaut si Thomas n'a rien coché : les 4 derniers mêmes jours de semaine
+function smRefDefaut(ds){ const jw=smJour(ds); return smRealisesAvant(ds).filter(j=>smJour(j.dateStr)===jw).slice(0,4).map(j=>j.dateStr); }
+// Jours de référence effectivement utilisés (choix manuel sinon défaut)
+function smRefChoisis(ds){ return (SM.refs[ds]&&SM.refs[ds].length) ? SM.refs[ds] : smRefDefaut(ds); }
 function smSuggestion(ds){
-  const jw=smJour(ds), refsAll=smReferences(ds);
-  const used=(SM.refs[ds]&&SM.refs[ds].length)?refsAll.filter(j=>SM.refs[ds].includes(j.dateStr)):refsAll.slice(0,4);
-  if(used.length){ const ca=used.reduce((s,j)=>s+j.ca,0)/used.length; return {ca:Math.round(ca),src:'moy. '+used.length+' '+SM_JOURS[jw]+'.',base:false}; }
+  const jw=smJour(ds), perso=!!(SM.refs[ds]&&SM.refs[ds].length), choisis=smRefChoisis(ds);
+  const map={}; smRealisesAvant(ds).forEach(j=>map[j.dateStr]=j);
+  const used=choisis.map(d=>map[d]).filter(Boolean);
+  if(used.length){ const ca=used.reduce((s,j)=>s+j.ca,0)/used.length; return {ca:Math.round(ca),src:'moy. '+used.length+(perso?' choisi(s)':' '+SM_JOURS[jw]+'.'),base:false}; }
   const pm=panierMoyenGlobal||20, saison=saisonPour(new Date(ds+'T12:00:00'));
   return {ca:Math.round(SM_BASE*(SM_COEFFJOUR[jw]||0.6)*(SM_COEFFSAISON[saison]||0.75)*pm),src:'base type',base:true};
 }
@@ -2408,9 +2415,9 @@ async function smLoadPrev(){
 function smMois(delta){ const parts=SM.mois.split('-').map(Number); const d=new Date(parts[0],parts[1]-1+delta,1); SM.mois=dateStrLocale(d).slice(0,7); SM.ca={}; SM.refs={}; initSaisieMois(); }
 function smSetCA(ds,val){ SM.ca[ds]=val; const el=document.getElementById('sm-cv-'+ds); const pm=panierMoyenGlobal||20; const ca=+val||0; if(el) el.textContent=(ca>0?Math.round(ca/pm)+' cv':'—'); smMajTotaux(); }
 function smToggleRef(ds,refds){
-  const def=smReferences(ds).slice(0,4).map(j=>j.dateStr);
-  let cur=(SM.refs[ds]&&SM.refs[ds].length)?SM.refs[ds].slice():def;
-  cur=cur.includes(refds)?cur.filter(x=>x!==refds):cur.concat(refds);
+  let cur=smRefChoisis(ds).slice();
+  if(cur.includes(refds)){ cur=cur.filter(x=>x!==refds); }
+  else { if(cur.length>=SM_MAXREF){ showToast(SM_MAXREF+' jours de référence maximum','error'); return; } cur=cur.concat(refds); }
   SM.refs[ds]=cur; smRender();
 }
 function smMajTotaux(){
@@ -2425,10 +2432,10 @@ function smRender(){
   let rows='';
   joursDuMois(SM.mois).forEach(ds=>{
     const d=new Date(ds+'T12:00:00'); if(!smOuvertLe(d)) return;
-    const sug=smSuggestion(ds), ca=smCA(ds), refs=smReferences(ds);
-    const refCell = refs.length
-      ? '<details><summary style="cursor:pointer;color:var(--gold);font-size:0.72rem">'+((SM.refs[ds]&&SM.refs[ds].length)||Math.min(4,refs.length))+'/'+refs.length+'</summary><div style="text-align:left;font-size:0.72rem;padding:4px 0">'+refs.map(j=>{const on=(SM.refs[ds]&&SM.refs[ds].length)?SM.refs[ds].includes(j.dateStr):refs.slice(0,4).some(x=>x.dateStr===j.dateStr);return '<label style="display:block;white-space:nowrap"><input type="checkbox" '+(on?'checked':'')+' onchange="smToggleRef(\''+ds+'\',\''+j.dateStr+'\')"> '+libelleJour(j.dateStr)+' — '+Math.round(j.ca)+' €</label>';}).join('')+'</div></details>'
-      : '<span style="color:var(--text-muted);font-size:0.7rem">base type</span>';
+    const sug=smSuggestion(ds), ca=smCA(ds), cands=smRealisesAvant(ds), choisis=smRefChoisis(ds);
+    const refCell = cands.length
+      ? '<details><summary style="cursor:pointer;color:var(--gold);font-size:0.72rem">'+choisis.length+' réf.</summary><div style="text-align:left;font-size:0.72rem;padding:4px 0;max-height:180px;overflow:auto"><div style="font-size:0.62rem;color:var(--text-muted);margin-bottom:3px">Coche jusqu\'à '+SM_MAXREF+' jours de référence (★ = même jour de semaine)</div>'+cands.map(j=>{const on=choisis.includes(j.dateStr);const same=smJour(j.dateStr)===smJour(ds);return '<label style="display:block;white-space:nowrap"><input type="checkbox" '+(on?'checked':'')+' onchange="smToggleRef(\''+ds+'\',\''+j.dateStr+'\')"> '+libelleJour(j.dateStr)+(same?' ★':'')+' — '+Math.round(j.ca)+' €</label>';}).join('')+'</div></details>'
+      : '<span style="color:var(--text-muted);font-size:0.7rem">base type<div style="font-size:0.6rem">(aucun jour réalisé)</div></span>';
     rows+='<tr>'
       +'<td style="white-space:nowrap;font-weight:600">'+libelleJour(ds)+(SM_PREV[ds]?' 💾':'')+'</td>'
       +'<td style="text-align:right;color:var(--text-muted);font-size:0.8rem">'+sug.ca+' €<div style="font-size:0.64rem">'+sug.src+'</div></td>'

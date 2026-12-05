@@ -1,4 +1,4 @@
-const CACHE_NAME = "marmite-v4";
+const CACHE_NAME = "marmite-v5";
 
 self.addEventListener("install", e => {
   self.skipWaiting();
