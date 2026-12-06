@@ -2404,8 +2404,9 @@ function smConstruire(ds,ca){
 }
 function smTimeout(promise,ms){ return Promise.race([Promise.resolve(promise), new Promise(r=>setTimeout(()=>r(null),ms))]); }
 function initSaisieMois(){
-  if(!SM.mois) SM.mois=dateStrLocale(new Date()).slice(0,7);
-  smRender();   // affichage immédiat (repli jours d'ouverture + données déjà en mémoire) — on ne reste jamais bloqué
+  try{ if(!SM.mois) SM.mois=dateStrLocale(new Date()).slice(0,7); smRender(); }
+  catch(err){ const el=document.getElementById('smContenu'); if(el) el.innerHTML='<div style="color:#f99;font-size:12px;white-space:pre-wrap;padding:10px">⚠️ Erreur init Saisie mois :\n'+((err&&(err.stack||err.message))||String(err))+'</div>'; }
+  // affichage immédiat ci-dessus ; complément en arrière-plan ci-dessous — on ne reste jamais bloqué
   // complément en arrière-plan, chaque étape protégée pour ne jamais figer la page
   const p=(Reel.user&&Reel.synchroniser)?Reel.synchroniser(false):Reel.chargerJournees();
   smTimeout(p,8000).catch(function(){})
@@ -2431,7 +2432,7 @@ function smMajTotaux(){
   jours.forEach(ds=>{const ca=smCA(ds); if(ca>0){tca+=ca;tcv+=Math.round(ca/pm);}});
   const f=document.getElementById('smTotaux'); if(f) f.innerHTML='Total mois : <strong style="color:var(--gold)">'+formatEuro(tca)+'</strong> · '+tcv+' couverts';
 }
-function smRender(){
+function smRender(){ try{
   const parts=SM.mois.split('-').map(Number), a=parts[0], m=parts[1];
   const nom=(typeof NOMS_MOIS!=='undefined'?NOMS_MOIS[m-1]:String(m)); const pm=panierMoyenGlobal||20;
   let rows='';
@@ -2459,6 +2460,7 @@ function smRender(){
     +'<div id="smTotaux" style="margin-top:10px;font-size:0.85rem"></div>'
     +'<button class="btn btn-primary" onclick="smEnregistrer()" style="margin-top:12px">💾 Enregistrer les prévisions du mois</button>';
   smMajTotaux();
+  }catch(err){ const el=document.getElementById('smContenu'); if(el) el.innerHTML='<div style="color:#f99;font-size:12px;white-space:pre-wrap;padding:10px;line-height:1.4">⚠️ Erreur Saisie mois :\n\n'+((err&&(err.stack||err.message))||String(err))+'</div>'; }
 }
 async function smEnregistrer(){
   const jours=joursDuMois(SM.mois).filter(ds=>smOuvertLe(new Date(ds+"T12:00:00")));
