@@ -1878,9 +1878,9 @@ async function sauvegarderReglages() {
 // NOTIFICATIONS
 // ============================================================
 function notifier(message) {
-  if (Notification.permission === "granted") new Notification("🦪 Moule & Smile", { body: message });
+  if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification("🦪 Moule & Smile", { body: message });
 }
-if (Notification.permission !== "granted") Notification.requestPermission();
+if (typeof Notification !== "undefined" && Notification.permission !== "granted") { try { Notification.requestPermission(); } catch (e) {} }
 
 // SERVICE WORKER
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("service-worker.js");
