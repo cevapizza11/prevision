@@ -2331,7 +2331,7 @@ async function genererEtEnregistrerJour(ds, meteoDefaut, eventDefaut) {
 // enregistrement des prévisions (courbe + staff) que le planning lit direct.
 // Indépendant de l'ancien écran Prévisions (ne dépend pas de genererPrevisions).
 // ============================================================
-let SM = { mois:null, ca:{}, refs:{} };   // ca[ds]=€ saisi ; refs[ds]=[dateStr] jours de référence choisis
+let SM = { mois:null, ca:{}, refs:{}, edited:{} };   // ca[ds]=€ saisi ; refs[ds]=[dateStr] jours de référence choisis ; edited[ds]=true si corrigé à la main
 let SM_PREV = {};                          // prévisions déjà enregistrées du mois
 const SM_JOURS = ['dim','lun','mar','mer','jeu','ven','sam'];
 const SM_BASE = 200;
@@ -2422,8 +2422,16 @@ async function smLoadPrev(){
   SM_PREV={}; const jours=joursDuMois(SM.mois);
   try{ const snap=await db.collection(PREVISIONS).where('dateStr','>=',jours[0]).where('dateStr','<=',jours[jours.length-1]).get(); snap.forEach(d=>SM_PREV[d.id]=d.data()); }catch(e){}
 }
-function smMois(delta){ const parts=SM.mois.split('-').map(Number); const d=new Date(parts[0],parts[1]-1+delta,1); SM.mois=dateStrLocale(d).slice(0,7); SM.ca={}; SM.refs={}; initSaisieMois(); }
-function smSetCA(ds,val){ SM.ca[ds]=val; const el=document.getElementById('sm-cv-'+ds); const pm=panierMoyenGlobal||20; const ca=+val||0; if(el) el.textContent=(ca>0?Math.round(ca/pm)+' cv':'—'); smMajTotaux(); }
+function smMois(delta){ const parts=SM.mois.split('-').map(Number); const d=new Date(parts[0],parts[1]-1+delta,1); SM.mois=dateStrLocale(d).slice(0,7); SM.ca={}; SM.refs={}; SM.edited={}; initSaisieMois(); }
+// ⚡ Pré-remplir tout le mois avec la valeur automatique (moyenne mêmes jours réalisés, sinon estimation jour × saison)
+function smPreRemplir(){
+  const jours=joursDuMois(SM.mois).filter(ds=>smOuvertLe(new Date(ds+'T12:00:00')));
+  if(!jours.length){ showToast('Aucun jour ouvert ce mois-ci','error'); return; }
+  jours.forEach(ds=>{ SM.ca[ds]=smSuggestion(ds).ca; delete SM.edited[ds]; });
+  smRender();
+  showToast('⚡ '+jours.length+' jour(s) pré-remplis — corrige ceux à ajuster puis enregistre');
+}
+function smSetCA(ds,val){ SM.ca[ds]=val; SM.edited[ds]=true; const el=document.getElementById('sm-cv-'+ds); const pm=panierMoyenGlobal||20; const ca=+val||0; if(el) el.textContent=(ca>0?Math.round(ca/pm)+' cv':'—'); const b=document.getElementById('sm-bdg-'+ds); if(b) b.innerHTML='<span style="font-size:0.6rem;color:var(--gold)">✏️ corrigé</span>'; smMajTotaux(); }
 function smToggleRef(ds,refds){
   let cur=smRefChoisis(ds).slice();
   if(cur.includes(refds)){ cur=cur.filter(x=>x!==refds); }
@@ -2443,11 +2451,12 @@ function smRender(){ try{
   joursDuMois(SM.mois).forEach(ds=>{
     const d=new Date(ds+'T12:00:00'); if(!smOuvertLe(d)) return;
     const sug=smSuggestion(ds), ca=smCA(ds), cands=smRealisesAvant(ds), choisis=smRefChoisis(ds);
+    const badge = SM.edited[ds] ? '<span style="font-size:0.6rem;color:var(--gold)">✏️ corrigé</span>' : (ca>0?'<span style="font-size:0.6rem;color:var(--text-muted)">auto</span>':'');
     const refCell = cands.length
       ? '<details><summary style="cursor:pointer;color:var(--gold);font-size:0.72rem">'+choisis.length+' réf.</summary><div style="text-align:left;font-size:0.72rem;padding:4px 0;max-height:180px;overflow:auto"><div style="font-size:0.62rem;color:var(--text-muted);margin-bottom:3px">Coche jusqu\'à '+SM_MAXREF+' jours de référence (★ = même jour de semaine)</div>'+cands.map(j=>{const on=choisis.includes(j.dateStr);const same=smJour(j.dateStr)===smJour(ds);return '<label style="display:block;white-space:nowrap"><input type="checkbox" '+(on?'checked':'')+' onchange="smToggleRef(\''+ds+'\',\''+j.dateStr+'\')"> '+libelleJour(j.dateStr)+(same?' ★':'')+' — '+Math.round(j.ca)+' €</label>';}).join('')+'</div></details>'
       : '<span style="color:var(--text-muted);font-size:0.7rem">base type<div style="font-size:0.6rem">(aucun jour réalisé)</div></span>';
     rows+='<tr>'
-      +'<td style="white-space:nowrap;font-weight:600">'+libelleJour(ds)+(SM_PREV[ds]?' 💾':'')+'</td>'
+      +'<td style="white-space:nowrap;font-weight:600">'+libelleJour(ds)+(SM_PREV[ds]?' 💾':'')+'<div id="sm-bdg-'+ds+'">'+badge+'</div></td>'
       +'<td style="text-align:right;color:var(--text-muted);font-size:0.8rem">'+sug.ca+' €<div style="font-size:0.64rem">'+sug.src+'</div></td>'
       +'<td><input type="number" inputmode="numeric" value="'+ca+'" onchange="smSetCA(\''+ds+'\',this.value)" style="width:88px;padding:7px;background:var(--ocean-mid);border:1px solid var(--ocean-border);border-radius:7px;color:var(--text-primary);text-align:right"></td>'
       +'<td id="sm-cv-'+ds+'" style="text-align:center">'+(ca>0?Math.round(ca/pm)+' cv':'—')+'</td>'
@@ -2458,7 +2467,8 @@ function smRender(){ try{
     +'<button onclick="smMois(-1)" style="width:40px;height:40px;border:1px solid var(--ocean-border);background:var(--ocean-mid);color:var(--text-primary);border-radius:8px;font-size:1.1rem;cursor:pointer">‹</button>'
     +'<div style="flex:1;text-align:center;font-weight:700;padding:10px;background:var(--ocean-mid);border:1px solid var(--ocean-border);border-radius:8px">'+(nom.charAt(0).toUpperCase()+nom.slice(1))+' '+a+'</div>'
     +'<button onclick="smMois(1)" style="width:40px;height:40px;border:1px solid var(--ocean-border);background:var(--ocean-mid);color:var(--text-primary);border-radius:8px;font-size:1.1rem;cursor:pointer">›</button></div>'
-    +'<p style="font-size:0.74rem;color:var(--text-muted);margin-bottom:8px">Ticket moyen : <strong>'+formatEuro(pm)+'</strong> (se corrige avec le réel). Suggestion = moyenne des 4 derniers mêmes jours réalisés, sinon base type. Ajuste la colonne « Mon CA », coche les jours de référence si tu veux.</p>'
+    +'<div style="background:var(--ocean-mid);border:1px solid var(--ocean-border);border-radius:8px;padding:9px 11px;font-size:0.72rem;color:var(--text-muted);line-height:1.6;margin-bottom:8px"><b style="color:var(--text-primary)">Comment faire :</b><br>1️⃣ <b>⚡ Pré-remplir</b> → tout le mois se remplit automatiquement.<br>2️⃣ <b>Corrige</b> les jours que tu veux (la case passe en « ✏️ corrigé »).<br>3️⃣ <b>💾 Enregistre</b> → le planning lit tes prévisions.<br><span style="font-size:0.66rem">Auto = moyenne de tes mêmes jours réalisés, sinon estimation jour × saison. Ticket moyen '+formatEuro(pm)+' (se corrige avec le réel).</span></div>'
+    +'<button onclick="smPreRemplir()" class="btn btn-primary" style="width:100%;margin:0 0 10px">⚡ Pré-remplir automatiquement le mois</button>'
     +'<button onclick="window.open(\'https://cevapizza11.github.io/planningtest/#agent\',\'_blank\')" class="btn btn-secondary" style="width:auto;margin:0 0 10px;font-size:0.8rem">⚙️ Régler les jours d\'ouverture (planning) ↗</button>'
     +'<div class="table-wrap"><table style="min-width:520px"><thead><tr><th>Jour</th><th style="text-align:right">Suggestion</th><th>Mon CA (€)</th><th style="text-align:center">Couverts</th><th style="text-align:center">Réf.</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
     +'<div id="smTotaux" style="margin-top:10px;font-size:0.85rem"></div>'
