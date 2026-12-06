@@ -2405,7 +2405,7 @@ function smConstruire(ds,ca){
 function smTimeout(promise,ms){ return Promise.race([Promise.resolve(promise), new Promise(r=>setTimeout(()=>r(null),ms))]); }
 function initSaisieMois(){
   try{ if(!SM.mois) SM.mois=dateStrLocale(new Date()).slice(0,7); smRender(); }
-  catch(err){ const el=document.getElementById('smContenu'); if(el) el.innerHTML='<div style="color:#f99;font-size:12px;white-space:pre-wrap;padding:10px">⚠️ Erreur init Saisie mois :\n'+((err&&(err.stack||err.message))||String(err))+'</div>'; }
+  catch(err){ const el=document.getElementById('smContenu'); if(el) el.innerHTML='<div style="color:#f99;font-size:12px;white-space:pre-wrap;word-break:break-word;padding:10px">⚠️ INIT '+((err&&err.name)||'Erreur')+' : '+((err&&err.message)||String(err))+'\n\n'+((err&&err.stack)||'')+'</div>'; }
   // affichage immédiat ci-dessus ; complément en arrière-plan ci-dessous — on ne reste jamais bloqué
   // complément en arrière-plan, chaque étape protégée pour ne jamais figer la page
   const p=(Reel.user&&Reel.synchroniser)?Reel.synchroniser(false):Reel.chargerJournees();
@@ -2460,7 +2460,7 @@ function smRender(){ try{
     +'<div id="smTotaux" style="margin-top:10px;font-size:0.85rem"></div>'
     +'<button class="btn btn-primary" onclick="smEnregistrer()" style="margin-top:12px">💾 Enregistrer les prévisions du mois</button>';
   smMajTotaux();
-  }catch(err){ const el=document.getElementById('smContenu'); if(el) el.innerHTML='<div style="color:#f99;font-size:12px;white-space:pre-wrap;padding:10px;line-height:1.4">⚠️ Erreur Saisie mois :\n\n'+((err&&(err.stack||err.message))||String(err))+'</div>'; }
+  }catch(err){ const el=document.getElementById('smContenu'); if(el) el.innerHTML='<div style="color:#f99;font-size:12px;white-space:pre-wrap;word-break:break-word;padding:10px;line-height:1.5">⚠️ '+((err&&err.name)||'Erreur')+' : '+((err&&err.message)||String(err))+'\n\n'+((err&&err.stack)||'')+'</div>'; }
 }
 async function smEnregistrer(){
   const jours=joursDuMois(SM.mois).filter(ds=>smOuvertLe(new Date(ds+"T12:00:00")));
