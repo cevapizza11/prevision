@@ -2352,9 +2352,9 @@ let SM_PLAN=null, SM_PERIODES=null, SM_AGOUVERT={};
 async function smLoadOuverture(){
   try{
     if(!SM_PLAN) SM_PLAN=firebase.apps.find(a=>a.name==='planning')||firebase.initializeApp(SM_PLAN_CFG,'planning');
-    const au=SM_PLAN.auth(); if(!au.currentUser) await au.signInAnonymously();
+    const au=SM_PLAN.auth(); if(!au.currentUser) await smTimeout(au.signInAnonymously(),6000);
     const fs=SM_PLAN.firestore();
-    const lire=async id=>{ const d=await fs.collection('marmite-planning').doc(id).get(); return d.exists?d.data():null; };
+    const lire=async id=>{ const d=await smTimeout(fs.collection('marmite-planning').doc(id).get(),6000); return (d&&d.exists)?d.data():null; };
     let St=await lire('state'); let per=St&&St.par&&St.par.agent&&St.par.agent.periodes;   // vrai planning
     if(!per){ const T=await lire('state-test'); if(T&&T.par&&T.par.agent&&T.par.agent.periodes){ St=T; per=T.par.agent.periodes; } } // sinon planningtest
     if(per){ SM_PERIODES=per; SM_AGOUVERT=(St&&St.agOuvert)||{}; }
@@ -2402,11 +2402,16 @@ function smConstruire(ds,ca){
     sourceLabel:'📅 Saisie mensuelle',manuel:true,fiabilite:0,staffMax:Math.max.apply(null,[0].concat(creneaux.map(c=>c.staff.total))),
     totalArrivees:arr.reduce((s,n)=>s+n,0),creneaux,enregistreLe:Date.now()};
 }
+function smTimeout(promise,ms){ return Promise.race([Promise.resolve(promise), new Promise(r=>setTimeout(()=>r(null),ms))]); }
 function initSaisieMois(){
   if(!SM.mois) SM.mois=dateStrLocale(new Date()).slice(0,7);
-  const el=document.getElementById('smContenu'); if(el) el.innerHTML='<p class="empty-state">Chargement…</p>';
+  smRender();   // affichage immédiat (repli jours d'ouverture + données déjà en mémoire) — on ne reste jamais bloqué
+  // complément en arrière-plan, chaque étape protégée pour ne jamais figer la page
   const p=(Reel.user&&Reel.synchroniser)?Reel.synchroniser(false):Reel.chargerJournees();
-  Promise.resolve(p).catch(function(){}).then(smLoadPrev).then(smLoadOuverture).then(smRender);
+  smTimeout(p,8000).catch(function(){})
+    .then(()=>smTimeout(smLoadPrev(),8000)).catch(function(){})
+    .then(()=>smTimeout(smLoadOuverture(),8000)).catch(function(){})
+    .then(smRender).catch(function(){});
 }
 async function smLoadPrev(){
   SM_PREV={}; const jours=joursDuMois(SM.mois);
