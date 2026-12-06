@@ -2390,7 +2390,11 @@ function smSuggestion(ds){
   const pm=panierMoyenGlobal||20, saison=saisonPour(new Date(ds+'T12:00:00'));
   return {ca:Math.round(SM_BASE*(SM_COEFFJOUR[jw]||0.6)*(SM_COEFFSAISON[saison]||0.75)*pm),src:'base type',base:true};
 }
-function smCA(ds){ return (SM.ca[ds]!=null && SM.ca[ds]!=='') ? (+SM.ca[ds]||0) : smSuggestion(ds).ca; }
+function smCA(ds){
+  if(SM.ca[ds]!=null && SM.ca[ds]!=='') return (+SM.ca[ds]||0);                 // saisi pendant cette session
+  if(SM_PREV[ds] && SM_PREV[ds].caMoy!=null) return Math.round(SM_PREV[ds].caMoy); // déjà enregistré en base → on le réaffiche
+  return smSuggestion(ds).ca;                                                    // sinon la suggestion
+}
 function smConstruire(ds,ca){
   const pm=panierMoyenGlobal||20, couverts=Math.max(0,Math.round(ca/pm)), jw=smJour(ds), saison=saisonPour(new Date(ds+'T12:00:00'));
   const somme=SM_PCT.reduce((s,c)=>s+c[2],0);
