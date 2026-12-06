@@ -1091,6 +1091,13 @@ function changerDate(delta) {
   majAffichageDate();
   parametresChanges();
 }
+// Aller directement à une date choisie (sélecteur de date)
+function allerADateJour(val) {
+  if (!val) return;
+  document.getElementById("prevDate").value = val;
+  majAffichageDate();
+  parametresChanges();
+}
 
 // Une prévision affichée est TOUJOURS celle des paramètres visibles : dès que la date,
 // la saison, la météo ou l'événement change, on la recalcule (sinon « Enregistrer »
@@ -1130,6 +1137,7 @@ function majAffichageDate() {
   const mois  = ["jan","fév","mar","avr","mai","juin","juil","août","sep","oct","nov","déc"];
   const affich = `${jours[d.getDay()]} ${d.getDate()} ${mois[d.getMonth()]} ${d.getFullYear()}`;
   document.getElementById("prevDateAffichage").textContent = affich + (ouvertLe(d) ? '' : ' · fermé');
+  const pick = document.getElementById("prevDatePick"); if (pick) pick.value = hidden.value;
   // Saison choisie automatiquement selon le calendrier Moule & Smile (modifiable à la main)
   const sel = document.getElementById("prevSaison");
   if (sel) sel.value = saisonPour(d);

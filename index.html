@@ -64,7 +64,7 @@ body{background:#0a0a0a !important;}
   <header class="app-header">
     <div class="header-brand">
       <span class="logo-emoji">🦪</span>
-      <h1>Moule &amp; Smile<span>Dashboard &amp; Prévisions</span><span class="build-tag">v.06/12/2026 19:05</span></h1>
+      <h1>Moule &amp; Smile<span>Dashboard &amp; Prévisions</span><span class="build-tag">v.06/12/2026 19:40</span></h1>
     </div>
     <div class="header-right">
       <span class="user-tag" id="userEmail"></span>
@@ -371,9 +371,13 @@ body{background:#0a0a0a !important;}
                 style="width:42px;height:42px;border:1px solid var(--ocean-border);background:var(--ocean-mid);color:var(--text-primary);border-radius:8px;font-size:1.2rem;cursor:pointer;flex-shrink:0;">
                 ‹
               </button>
-              <div id="prevDateAffichage"
-                style="flex:1;padding:11px 14px;background:var(--ocean-mid);border:1px solid var(--ocean-border);border-radius:8px;color:var(--text-primary);font-size:0.88rem;text-align:center;font-weight:600;">
-                —
+              <div style="flex:1;position:relative;">
+                <div id="prevDateAffichage"
+                  style="padding:11px 14px;background:var(--ocean-mid);border:1px solid var(--ocean-border);border-radius:8px;color:var(--text-primary);font-size:0.88rem;text-align:center;font-weight:600;">
+                  —
+                </div>
+                <input type="date" id="prevDatePick" onchange="allerADateJour(this.value)" title="Choisir une date"
+                  style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;" />
               </div>
               <input type="hidden" id="prevDate">
               <button onclick="changerDate(+1)"
@@ -703,6 +707,6 @@ body{background:#0a0a0a !important;}
 <!-- TOAST -->
 <div class="toast" id="toast"></div>
 
-<script src="app.js?v=20261206-1905"></script>
+<script src="app.js?v=20261206-1940"></script>
 </body>
 </html>
